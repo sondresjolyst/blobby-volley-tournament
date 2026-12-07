@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.2](https://github.com/sondresjolyst/blobby-volley-tournament/compare/v0.8.1...v0.8.2) (2026-12-06)
+
+
+### Dependencies
+
+* **docker:** update node from 26.13.1-slim to 26.14.0-slim ([9715fb8](https://github.com/sondresjolyst/blobby-volley-tournament/commit/9715fb8c0e43fc5412f6050e2b63d2af8745bbca))
+* **docker:** update node from e6bedef to abe7e5a ([1f2a4cc](https://github.com/sondresjolyst/blobby-volley-tournament/commit/1f2a4ccb0974d27561ef09d99f387c1676086db5))
+* **npm:** update sharp from 0.35.5 to 0.35.6 ([b2fc8a3](https://github.com/sondresjolyst/blobby-volley-tournament/commit/b2fc8a32972760db35e765edd1f128cbcdc42770))
+* **pip:** update numpy from ==2.5.4 to ==2.5.5 ([7a66d06](https://github.com/sondresjolyst/blobby-volley-tournament/commit/7a66d06eeb868a44d523ea65c66b033dadc3d8a4))
+* **pip:** update trimesh from ==5.2.1 to ==5.2.2 ([7a66d06](https://github.com/sondresjolyst/blobby-volley-tournament/commit/7a66d06eeb868a44d523ea65c66b033dadc3d8a4))
+
 ## [0.8.1](https://github.com/sondresjolyst/blobby-volley-tournament/compare/v0.8.0...v0.8.1) (2026-11-22)
 
 
