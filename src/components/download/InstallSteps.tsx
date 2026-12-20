@@ -1,10 +1,11 @@
 import type { GameOs } from '@/lib/game-release/assets';
 import styles from './download.module.css';
+import { macNote } from './text';
 
 const q = (text: string) => <span className={styles.ui}>{text}</span>;
 
 /** How to unpack and start the game on one system, from the README of the game. */
-export function InstallSteps({ os, linuxFile, macApp }: { os: GameOs; linuxFile?: string; macApp: string }) {
+export function InstallSteps({ os, linuxFile, macApp, intelMac }: { os: GameOs; linuxFile?: string; macApp: string; intelMac: boolean }) {
     if (os === 'windows') {
         return (
             <section className={styles.install} aria-labelledby="install-windows">
@@ -40,7 +41,7 @@ export function InstallSteps({ os, linuxFile, macApp }: { os: GameOs; linuxFile?
                     </li>
                     <li>Etterpå starte du spelet med dobbeltklikk. Du kan flytta det te {q('Applications')}.</li>
                 </ol>
-                <p className={styles.note}>Spelet treng macOS 26 eller nyare. Ein Mac med M1 eller nyare tar den eine fila, ein Mac med Intel den andre.</p>
+                <p className={styles.note}>{macNote(intelMac)}</p>
             </section>
         );
     }
