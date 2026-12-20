@@ -16,7 +16,7 @@ import math
 import os
 
 import numpy as np
-from manifold3d import CrossSection, FillRule, Manifold
+from manifold3d import CrossSection, Manifold
 
 import alt_common as C
 
