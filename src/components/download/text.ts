@@ -16,6 +16,12 @@ export const systemName = (os: GameOs, arch: GameArch) => SYSTEM[`${os}-${arch}`
 /** The text of a download button, such as `Last ned for Windows`. */
 export const downloadText = (p: Pick<GamePackage, 'os' | 'arch'>) => `Last ned for ${systemName(p.os, p.arch)}`;
 
+/** The system note under the Mac steps. It tells the two files apart only when the release has one for Intel. */
+export const macNote = (intelMac: boolean) =>
+    intelMac
+        ? 'Spelet treng macOS 26 eller nyare. Ein Mac med M1 eller nyare tar den eine fila, ein Mac med Intel den andre.'
+        : 'Spelet treng ein Mac med M1 eller nyare og macOS 26 eller nyare.';
+
 const MEGABYTES = new Intl.NumberFormat('nb-NO', { maximumFractionDigits: 1 });
 
 /** The size of a file, such as `24,5 MB`. Empty when GitHub did not give one. */
