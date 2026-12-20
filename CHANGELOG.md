@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.8.4](https://github.com/sondresjolyst/blobby-volley-tournament/compare/v0.8.3...v0.8.4) (2026-12-20)
+
+
+### Bug Fixes
+
+* **download:** describe only the mac packages the release has ([#158](https://github.com/sondresjolyst/blobby-volley-tournament/issues/158)) ([5fd498b](https://github.com/sondresjolyst/blobby-volley-tournament/commit/5fd498bc3fa5379a5f94656d2facfb2d58f8b533))
+
+
+### Dependencies
+
+* **npm:** update next from 16.5.0 to 16.5.1 ([256c83e](https://github.com/sondresjolyst/blobby-volley-tournament/commit/256c83eb77cbab8feb672fa8c3255c2c7dad5349))
+* **pip:** update manifold3d to v4 ([#157](https://github.com/sondresjolyst/blobby-volley-tournament/issues/157)) ([7397928](https://github.com/sondresjolyst/blobby-volley-tournament/commit/73979286a4d42f1251b66020b1502fa16f559d8b))
+* **pip:** update trimesh from ==5.2.2 to ==5.2.5 ([27c6cb9](https://github.com/sondresjolyst/blobby-volley-tournament/commit/27c6cb96db927cb940ca353cdee11d7e46e22215))
+
 ## [0.8.3](https://github.com/sondresjolyst/blobby-volley-tournament/compare/v0.8.2...v0.8.3) (2026-12-13)
 
 
