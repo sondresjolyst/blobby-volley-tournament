@@ -18,7 +18,7 @@ import math
 import os
 
 import numpy as np
-from manifold3d import CrossSection, FillRule, Manifold, OpType
+from manifold3d import CrossSection, Manifold, OpType
 
 # ---------------------------------------------------------------------------
 # Parameters
@@ -191,7 +191,7 @@ def widths_from_sprite(path):
 
 def rounded_rect(w, h, r, segs=48):
     return CrossSection.square([w - 2 * r, h - 2 * r], True).offset(
-        r, circular_segments=segs)
+        r, quality=segs)
 
 
 def slab(cs, z, dz=0.01):
@@ -230,7 +230,7 @@ def text_section(text, size):
     from matplotlib.textpath import TextPath
     tp = TextPath((0, 0), text, size=size, prop=FontProperties(fname=font_path()))
     polys = [p for p in tp.to_polygons(closed_only=True) if len(p) >= 3]
-    return CrossSection(polys, FillRule.EvenOdd)
+    return CrossSection.even_odd(polys)
 
 
 # ---------------------------------------------------------------------------
@@ -324,7 +324,7 @@ def profile_section(profile):
     pts = [(0.0, 0.0)] + [tuple(q) for q in profile]
     if pts[-1][0] > 1e-6:
         pts.append((0.0, pts[-1][1]))
-    return CrossSection([np.array(pts)], FillRule.Positive)
+    return CrossSection([np.array(pts)])
 
 
 # ---------------------------------------------------------------------------
@@ -380,7 +380,7 @@ def make_crown(g):
     pts = [(0, zb), (ro - 0.4, zb), (ro, zb + 0.4), (ro + b, zb + 0.4 + b), (ro + b, zb + 2.8),
            (ro, zb + 2.8), (ro, zt - 2.8), (ro + b, zt - 2.8 + b), (ro + b, zt), (0, zt)]
     ring = Manifold.revolve(CrossSection([np.array(pts)]), SEGMENTS)
-    head = Manifold.revolve(profile_section(prof).offset(TOLERANCE / 2, circular_segments=16),
+    head = Manifold.revolve(profile_section(prof).offset(TOLERANCE / 2, quality=16),
                             SEGMENTS)
     band = ring - head
 
@@ -448,11 +448,11 @@ def make_beanie(g):
     c = TOLERANCE / 2
     rc = r45 + c * math.sqrt(2) + 0.02
     cone = CrossSection([np.array([(0.0, z45), (rc, z45), (0.0, z45 + rc)])])
-    cavity2d = profile_section(prof).offset(c, circular_segments=16) + cone
+    cavity2d = profile_section(prof).offset(c, quality=16) + cone
     z_apex = z45 + rc
 
     big = CrossSection.square([400, 400]).translate([0, zb])
-    knit_min = Manifold.revolve(cavity2d.offset(BEANIE_WALL, circular_segments=24) ^ big, SEGMENTS)
+    knit_min = Manifold.revolve(cavity2d.offset(BEANIE_WALL, quality=24) ^ big, SEGMENTS)
     # the knit body: a full, round dome from the cuff up over the head
     r_bot = radius_at(prof, zb) + c + BEANIE_WALL
     z1 = zb + BEANIE_CUFF * SCALE - 1.0
@@ -465,7 +465,7 @@ def make_beanie(g):
     knit = Manifold.revolve(knit2d, SEGMENTS)
     # knitted ribs: thin raised strips from the cuff up the dome, stopping short of the top
     n_ribs = int(round(2 * math.pi * r_bot / 4.0))
-    shell = Manifold.revolve(knit2d.offset(BEANIE_RIB, circular_segments=16) ^ big, SEGMENTS)
+    shell = Manifold.revolve(knit2d.offset(BEANIE_RIB, quality=16) ^ big, SEGMENTS)
     # the ribs start above the highest point of the cuff, so they never meet its slanted top
     zr = zb + BEANIE_CUFF * SCALE + math.tan(math.radians(BEANIE_TILT)) * (r_bot + BEANIE_CUFF_T) + 1.0
     # the lower ends of the ribs taper at 56 degrees from the horizontal, so they need no support
@@ -566,7 +566,7 @@ def plaque_pocket(y_front, plaque_z):
 
 def base_pizza(g, top):
     sq = rounded_rect(BOX_W, BOX_W, BOX_CORNER_R)
-    lid = sq.offset(LID_LIP, circular_segments=48)
+    lid = sq.offset(LID_LIP, quality=48)
     zl = BOX_H - LID_H
     body = (slab(sq.offset(-0.4), 0) + slab(sq, 0.4) + slab(sq, zl)).hull()
     lid_m = (slab(sq, zl - LID_LIP - 0.01) + slab(lid, zl) + slab(lid, BOX_H - 0.8) +
@@ -665,9 +665,9 @@ def base_drum(g, top):
     plan = (CrossSection.circle(r, 128) +
             CrossSection.circle(cr, 24).translate([-fw / 2 + cr, -r + cr]) +
             CrossSection.circle(cr, 24).translate([fw / 2 - cr, -r + cr])).hull()
-    foot = (slab(plan.offset(2.6, circular_segments=48), 0) +
-            slab(plan.offset(3.0, circular_segments=48), 0.4) +
-            slab(plan.offset(3.0, circular_segments=48), 1.5) + slab(plan, 4.5)).hull()
+    foot = (slab(plan.offset(2.6, quality=48), 0) +
+            slab(plan.offset(3.0, quality=48), 0.4) +
+            slab(plan.offset(3.0, quality=48), 1.5) + slab(plan, 4.5)).hull()
     body = prism(plan, 4.4, top, top=2.0, foot=0)
     return foot + body, -r, 8.0, None
 
@@ -676,15 +676,15 @@ def court_lines(g):
     """The court seen from above. The net is the line from front to back."""
     inset, w = 7.0, COURT_LINE
     outer = rounded_rect(BOX_W - 2 * inset, BOX_W - 2 * inset, 3.0)
-    lines = outer - outer.offset(-w, circular_segments=24)
+    lines = outer - outer.offset(-w, quality=24)
     net = CrossSection.square([w, BOX_W - 2 * inset], True)
     # a volleyball: a ring with two curved seams across it
     rb, cx, cy = 13.0, -BOX_W / 2 + 30.0, -BOX_W / 2 + 30.0
     disk = CrossSection.circle(rb, 96)
-    ball = disk - disk.offset(-1.8, circular_segments=64)
+    ball = disk - disk.offset(-1.8, quality=64)
     for r in (2.4 * rb, 1.75 * rb):
         c = CrossSection.circle(r, 192).translate([2.0 * rb, 0])
-        ball = ball + (disk ^ (c - c.offset(-1.4, circular_segments=192)))
+        ball = ball + (disk ^ (c - c.offset(-1.4, quality=192)))
     ball = ball.rotate(35)
     lines = lines + net + ball.translate([cx, cy])
     r_foot = float(g["profile"][0, 0])

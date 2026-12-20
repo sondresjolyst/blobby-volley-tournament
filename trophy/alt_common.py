@@ -9,7 +9,7 @@ import math
 import os
 
 import numpy as np
-from manifold3d import CrossSection, FillRule, Manifold, OpType
+from manifold3d import CrossSection, Manifold, OpType
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ADD = OpType.Add
@@ -40,7 +40,7 @@ SPRITE_ROW_WIDTHS = [
 # ---------------------------------------------------------------------------
 
 def rounded_rect(w, h, r, segs=48):
-    return CrossSection.square([w - 2 * r, h - 2 * r], True).offset(r, circular_segments=segs)
+    return CrossSection.square([w - 2 * r, h - 2 * r], True).offset(r, quality=segs)
 
 
 def slab(cs, z, dz=0.01):
@@ -70,7 +70,7 @@ def mesh_arrays(m):
 
 
 def revolve_pts(pts, segs=160):
-    return Manifold.revolve(CrossSection([np.array(pts, float)], FillRule.Positive), segs)
+    return Manifold.revolve(CrossSection([np.array(pts, float)]), segs)
 
 
 # ---------------------------------------------------------------------------
@@ -99,7 +99,7 @@ def text_section(text, size):
     from matplotlib.textpath import TextPath
     tp = TextPath((0, 0), text, size=size, prop=FontProperties(fname=font_path()))
     polys = [p for p in tp.to_polygons(closed_only=True) if len(p) >= 3]
-    return CrossSection(polys, FillRule.EvenOdd)
+    return CrossSection.even_odd(polys)
 
 
 def fit_text_block(text, year, width, height, gap=1.8, year_scale=1.15):
@@ -263,14 +263,14 @@ def blob_outline_2d(height):
     p = p * (height / p[:, 1].max())
     right = [tuple(q) for q in p]
     left = [(-x, z) for x, z in reversed(right[1:-1])]
-    return CrossSection([np.array([(0.0, 0.0)] + right + left)], FillRule.Positive)
+    return CrossSection([np.array([(0.0, 0.0)] + right + left)])
 
 
 def profile_section(profile):
     pts = [(0.0, 0.0)] + [tuple(q) for q in profile]
     if pts[-1][0] > 1e-6:
         pts.append((0.0, pts[-1][1]))
-    return CrossSection([np.array(pts)], FillRule.Positive)
+    return CrossSection([np.array(pts)])
 
 
 def steepest_outward(profile):

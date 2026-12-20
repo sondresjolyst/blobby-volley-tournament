@@ -47,6 +47,7 @@ export default async function DownloadPage() {
     const installOrder = os ? [os, ...OS_ORDER.filter((o) => o !== os)] : OS_ORDER;
     const linuxFile = packages.find((pkg) => pkg.os === 'linux')?.name;
     const macApp = macAppName(packages.find((pkg) => pkg.os === 'macos')?.name);
+    const intelMac = packages.some((pkg) => pkg.os === 'macos' && pkg.arch === 'x64');
 
     return (
         <SiteShell {...header} current="/last-ned">
@@ -100,7 +101,7 @@ export default async function DownloadPage() {
                     {T.install}
                 </h2>
                 {installOrder.map((o) => (
-                    <InstallSteps key={o} os={o} linuxFile={linuxFile} macApp={macApp} />
+                    <InstallSteps key={o} os={o} linuxFile={linuxFile} macApp={macApp} intelMac={intelMac} />
                 ))}
             </section>
 

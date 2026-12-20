@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { downloadText, fileSize, versionLine } from './text';
+import { downloadText, fileSize, macNote, versionLine } from './text';
 
 describe('download texts', () => {
     it('writes the file size in MB with a decimal comma', () => {
@@ -18,5 +18,10 @@ describe('download texts', () => {
     it('names the system on the button', () => {
         expect(downloadText({ os: 'macos', arch: 'arm64' })).toBe('Last ned for Mac med M1 eller nyare');
         expect(downloadText({ os: 'windows', arch: 'x64' })).toBe('Last ned for Windows');
+    });
+
+    it('mentions a second Mac file only when the release has one for Intel', () => {
+        expect(macNote(true)).toContain('Mac med Intel');
+        expect(macNote(false)).toBe('Spelet treng ein Mac med M1 eller nyare og macOS 26 eller nyare.');
     });
 });
