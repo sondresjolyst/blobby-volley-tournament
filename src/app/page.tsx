@@ -23,7 +23,8 @@ import { ADMIN_OPENS_LAN, NO_LAN, NOT_DECIDED } from '@/lib/texts';
 /** How many upcoming matches the front page lists. The bracket has the rest. */
 const UPCOMING_SHOWN = 6;
 
-const isLive = (m: MatchSummary) => m.state === 'started' || m.state === 'called';
+/** A paused 1v1 match is not played now, so it is not live. */
+const isLive = (m: MatchSummary) => (m.state === 'started' || m.state === 'called') && m.paused === null;
 /** A 1v1 match that the asked player has not answered yet stays off the front page. */
 const isPending = (m: MatchSummary) => m.tournamentId === null && m.state === 'upcoming' && m.acceptedAt === null;
 

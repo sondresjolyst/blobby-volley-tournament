@@ -75,6 +75,8 @@ The game server sends each game result with a report id that is unique across al
 
 A player can ask another player of the active event for a 1v1 match. It is called as soon as the other player accepts and both players are free, with no admin needed. If one of them is in another match, it is called when that match ends. The asker can withdraw it until it is accepted.
 
+When the game server abandons a game of a 1v1 match, the match is paused. Both players are free again, so they can play another 1v1 match, also against each other, or train while the admin decides. After the admin restarts or awards the game, either player can go on with the paused match or cancel it from `/me`. A match a player goes on with returns to the game server as soon as both players are free. While it waits, the two cannot start another 1v1 match with each other. A cancelled match refunds its bets. A tournament match is never paused.
+
 Every match change is in `src/lib/store/matches.ts`. Each change runs in one transaction and passes what happened to `handleMatchEvents` in `src/lib/store/match-events.ts` before it commits. A bet must lock the match first with `withMatchForBet` in the same transaction.
 
 ## Player pages
@@ -264,7 +266,7 @@ Everything the server needs: the active event, every player of it with the join 
 - `eventId` is `null` and both lists are empty when no event is active.
 - `state` is `called` until both players connect, then `started`. A finished, cancelled or reset match leaves the list.
 - `nextGame` is the number the next game must be reported with. An admin restart or reset moves it on, so read it again before each game.
-- `awaitingDecision` is `true` when the last game was abandoned and the admin has not restarted or awarded it yet. The server should wait.
+- `awaitingDecision` is `true` when the last game was abandoned and the admin has not restarted or awarded it yet, or when a paused 1v1 match waits for its players. The server should wait.
 - `wins1` and `wins2` are the games player 1 and player 2 have won in the series so far. They are the stored series score, so they include results an admin entered or corrected and a score set by hand. An abandoned game does not count. After a restart the server continues the series from them. The site decides when a series is over, and a decided match leaves the list.
 - `speed` is in frames per second. `scoreToWin` is the points that win one game.
 - `nextGameDelay` is the pause in seconds before the next game of a series, which the game counts down. It comes from the tournament, from 3 to 120 and 10 by default. A 1v1 match always gets 10.

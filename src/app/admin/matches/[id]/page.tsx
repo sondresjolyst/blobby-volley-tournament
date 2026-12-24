@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { AdminShell } from '@/components/admin/AdminShell';
 import { notFound } from 'next/navigation';
-import { matchOutcome, matchPlayers, matchTitle, stoppedGame } from '@/components/matches/describe';
+import { matchOutcome, matchPlayers, matchTitle, pausedNote, stoppedGame } from '@/components/matches/describe';
 import { requireAdmin } from '@/lib/auth/options';
 import { getPool } from '@/lib/db';
 import { parseId } from '@/lib/http';
@@ -75,6 +75,7 @@ export default async function AdminMatch({ params, searchParams }: { params: Pro
             )}
             {match.tournamentId === null && match.state === 'upcoming' && <p>{match.acceptedAt ? 'Accepted by the other player. The site calls it as soon as both players are free.' : 'Waiting for the other player to accept.'}</p>}
             {match.awaitingDecision && <p role="alert">The last game was abandoned. {stoppedGame(match, match.games.at(-1)!)} Select Restart current game, or enter the result under Enter or correct a game result.</p>}
+            {match.paused && <p>{pausedNote(match)}</p>}
 
             <h2>Games</h2>
             {match.games.length === 0 ? (

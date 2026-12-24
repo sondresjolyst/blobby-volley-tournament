@@ -11,7 +11,7 @@ import { listMatchPools } from './bets';
 import { createEvent, setActiveEvent } from './events';
 import { getServerSync } from './game-server';
 import { liveStamp } from './live';
-import { acceptChallenge, createChallenge, listMatches } from './matches';
+import { acceptChallenge, createChallenge, listMatches, reportGameResult, reportPlayersConnected } from './matches';
 import { getLeaderboard } from './stats';
 import { withAccount } from './db-test-sql';
 import {
@@ -142,6 +142,17 @@ describe('training matches', () => {
         // one live match at a time
         expect(await createTraining(pool, ids.Ola, OPTIONS)).toEqual({ ok: false, error: 'player-busy' });
         expect((await createTraining(pool, ids.Per, OPTIONS)).ok).toBe(true);
+    });
+
+    it('lets a player of a paused 1v1 match train', async () => {
+        const { ids } = await event(1, ['Ola', 'Kari']);
+        const challenge = await createChallenge(pool, ids.Kari, ids.Ola);
+        if (!challenge.ok) throw new Error(challenge.error);
+        await acceptChallenge(pool, challenge.matchId, ids.Ola);
+        await reportPlayersConnected(pool, challenge.matchId);
+        expect(await createTraining(pool, ids.Ola, OPTIONS)).toEqual({ ok: false, error: 'player-busy' });
+        await reportGameResult(pool, { reportId: reportId(), matchId: challenge.matchId, game: 1, winnerSlot: null, points1: 3, points2: 4 });
+        expect((await createTraining(pool, ids.Ola, OPTIONS)).ok).toBe(true);
     });
 
     it('lets the player stop their own training only', async () => {

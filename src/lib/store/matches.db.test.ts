@@ -14,6 +14,7 @@ import {
     callMatch,
     callMatches,
     cancelMatch,
+    cancelPausedMatch,
     createChallenge,
     declineChallenge,
     enterGameResult,
@@ -25,6 +26,7 @@ import {
     reportPlayersConnected,
     resetMatch,
     restartCurrentGame,
+    resumePausedMatch,
     setSeriesScore,
     withdrawChallenge,
     withMatchForBet,
@@ -1080,3 +1082,130 @@ describe('migration', () => {
     });
 });
 
+
+describe('paused 1v1 matches', () => {
+    /** Asks for a 1v1 match, accepts it and starts it when it was called. */
+    async function playing(a: number, b: number, bestOf: BestOf = 1) {
+        const created = await createChallenge(pool, a, b, { bestOf });
+        if (!created.ok) throw new Error(created.error);
+        const accepted = await acceptChallenge(pool, created.matchId, b);
+        if (!accepted.ok) throw new Error(accepted.error);
+        if (accepted.called) await start(created.matchId);
+        return created.matchId;
+    }
+
+    it('pauses a 1v1 match when the game server abandons a game, so the players are free', async () => {
+        const { players } = await activeEvent(2);
+        const [a, b] = players;
+        const left = await playing(a, b, 3);
+        expect(await report(left, 1, null)).toMatchObject({ ok: true, status: 'applied' });
+        expect(await getMatch(pool, left)).toMatchObject({ state: 'started', paused: 'held', awaitingDecision: true });
+        // The two can play each other again while the admin decides.
+        const again = await playing(b, a);
+        expect(await getMatch(pool, again)).toMatchObject({ state: 'started', paused: null });
+        // Before the admin decides, the players can neither go on nor cancel it.
+        expect(await resumePausedMatch(pool, left, a)).toEqual({ ok: false, error: 'awaiting-decision' });
+        expect(await cancelPausedMatch(pool, left, b)).toEqual({ ok: false, error: 'awaiting-decision' });
+    });
+
+    it('never pauses a tournament match', async () => {
+        const t = await tournament('single_elimination', 2, 3);
+        const [id] = t.ids;
+        await start(id);
+        await report(id, 1, null);
+        expect(await getMatch(pool, id)).toMatchObject({ state: 'started', paused: null, awaitingDecision: true });
+        expect(await resumePausedMatch(pool, id, t.players[0])).toEqual({ ok: false, error: 'not-allowed' });
+    });
+
+    it('calls a waiting 1v1 match of a player at once when their match is paused', async () => {
+        const { players } = await activeEvent(3);
+        const [a, b, c] = players;
+        const left = await playing(a, b);
+        const waiting = await playing(c, a);
+        expect((await getMatch(pool, waiting))!.state).toBe('upcoming');
+        await report(left, 1, null);
+        expect((await getMatch(pool, waiting))!.state).toBe('called');
+    });
+
+    it('lets a player go on after the admin restarts the game, once both players are free', async () => {
+        const { players } = await activeEvent(3);
+        const [a, b, c] = players;
+        const left = await playing(a, b, 3);
+        await report(left, 1, 1);
+        await report(left, 2, null);
+        const again = await playing(a, b);
+        expect(await restartCurrentGame(pool, left)).toMatchObject({ ok: true, nextGame: 3 });
+        expect(await getMatch(pool, left)).toMatchObject({ paused: 'held', awaitingDecision: false });
+        // Not while the two have another open 1v1 match.
+        expect(await resumePausedMatch(pool, left, b)).toEqual({ ok: false, error: 'taken' });
+        await report(again, 1, 2);
+        // a now plays c, so the paused match waits for a.
+        const other = await playing(a, c);
+        handled.calls = [];
+        expect(await resumePausedMatch(pool, left, b)).toMatchObject({ ok: true, called: false });
+        expect(await getMatch(pool, left)).toMatchObject({ state: 'started', paused: 'resume', score1: 1, nextGame: 3 });
+        expect(await createChallenge(pool, a, b)).toEqual({ ok: false, error: 'taken' });
+        expect(await resumePausedMatch(pool, left, a)).toMatchObject({ ok: true, called: false });
+        await report(other, 1, 1);
+        expect(await getMatch(pool, left)).toMatchObject({ state: 'started', paused: null, score1: 1, nextGame: 3 });
+        expect(await report(left, 3, 1)).toMatchObject({ ok: true, status: 'applied' });
+        expect(await getMatch(pool, left)).toMatchObject({ state: 'finished', winnerId: a });
+        // Resuming fires no event, since bets stay closed.
+        expect(handled.calls.flat().filter((e) => e.matchId === left).map((e) => e.type)).toEqual(['finished']);
+    });
+
+    it('goes on at once when both players are free', async () => {
+        const { players } = await activeEvent(2);
+        const [a, b] = players;
+        const left = await playing(a, b);
+        await report(left, 1, null);
+        await restartCurrentGame(pool, left);
+        expect(await resumePausedMatch(pool, left, a)).toMatchObject({ ok: true, called: true });
+        expect(await getMatch(pool, left)).toMatchObject({ state: 'started', paused: null });
+    });
+
+    it('keeps the match paused when an awarded game does not decide the series', async () => {
+        const { players } = await activeEvent(2);
+        const [a, b] = players;
+        const left = await playing(a, b, 3);
+        await report(left, 1, null);
+        expect(await enterGameResult(pool, left, { game: 1, winnerSlot: 1, points1: 9, points2: 3 })).toMatchObject({ ok: true });
+        expect(await getMatch(pool, left)).toMatchObject({ state: 'started', paused: 'held', awaitingDecision: false, score1: 1 });
+        // An awarded game that decides the series finishes the match and ends the pause.
+        expect(await enterGameResult(pool, left, { game: 2, winnerSlot: 1, points1: 9, points2: 3 })).toMatchObject({ ok: true });
+        expect(await getMatch(pool, left)).toMatchObject({ state: 'finished', paused: null, winnerId: a });
+    });
+
+    it('lets either player cancel a paused match after the admin decided', async () => {
+        const { players } = await activeEvent(3);
+        const [a, b, c] = players;
+        const left = await playing(a, b, 3);
+        await report(left, 1, null);
+        await restartCurrentGame(pool, left);
+        expect(await cancelPausedMatch(pool, left, c)).toEqual({ ok: false, error: 'not-allowed' });
+        expect(await cancelPausedMatch(pool, left, b)).toMatchObject({ ok: true, events: [{ type: 'cancelled', matchId: left, reason: 'player' }] });
+        expect(await getMatch(pool, left)).toMatchObject({ state: 'cancelled', cancelReason: 'player', paused: null });
+        expect(await cancelPausedMatch(pool, left, a)).toEqual({ ok: false, error: 'state' });
+        expect(await resumePausedMatch(pool, left, a)).toEqual({ ok: false, error: 'state' });
+    });
+
+    it('refuses to reset a paused match while the two have another open 1v1 match', async () => {
+        const { players } = await activeEvent(2);
+        const [a, b] = players;
+        const left = await playing(a, b);
+        await report(left, 1, null);
+        const again = await playing(a, b);
+        expect(await resetMatch(pool, left)).toEqual({ ok: false, error: 'taken' });
+        await report(again, 1, 1);
+        expect(await resetMatch(pool, left)).toMatchObject({ ok: true });
+        expect(await getMatch(pool, left)).toMatchObject({ state: 'called', paused: null });
+    });
+
+    it('refuses to go on with a match that is not paused', async () => {
+        const { players } = await activeEvent(2);
+        const [a, b] = players;
+        const id = await playing(a, b);
+        expect(await resumePausedMatch(pool, id, a)).toEqual({ ok: false, error: 'state' });
+        expect(await cancelPausedMatch(pool, id, a)).toEqual({ ok: false, error: 'state' });
+    });
+});

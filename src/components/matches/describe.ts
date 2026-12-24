@@ -28,13 +28,23 @@ export function matchPlayers(match: Pick<MatchSummary, 'players'>, reader: Reade
     return `${name(0)} vs ${name(1)}`;
 }
 
+const CANCELLED = { admin: 'Cancelled', declined: 'Declined', withdrawn: 'Withdrawn', player: 'Cancelled by a player' } as const;
+
 /** The series score, and the winner and how the match ended when it is over. */
 export function matchOutcome(match: MatchSummary): string {
     const score = `${match.score1}-${match.score2}`;
-    if (match.state === 'cancelled') return match.cancelReason === 'declined' ? 'Declined' : match.cancelReason === 'withdrawn' ? 'Withdrawn' : 'Cancelled';
+    if (match.state === 'cancelled') return CANCELLED[match.cancelReason ?? 'admin'];
     if (match.state !== 'finished') return score;
     const winner = match.players.find((p) => p?.id === match.winnerId)?.nickname ?? '';
     return match.result === 'forfeit' ? `${winner} wins by no-show` : `${score}, ${winner} wins`;
+}
+
+/** What a paused 1v1 match waits for, for the admin. Empty when it is not paused. */
+export function pausedNote(match: Pick<MatchSummary, 'paused' | 'awaitingDecision'>): string {
+    if (match.paused === null) return '';
+    if (match.awaitingDecision) return 'This 1v1 match is paused, so both players are free to play or train meanwhile.';
+    if (match.paused === 'resume') return 'Paused. A player asked to go on. It goes back to the game server as soon as both players are free.';
+    return 'Paused. The players can go on with it or cancel it from their page.';
 }
 
 /** Where an abandoned game stopped and who left, such as `Game 2 abandoned at 7-9. Blob left.` */

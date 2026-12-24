@@ -24,7 +24,7 @@ export const screenCache = new TtlCache<BigScreenData>(SCREEN_CACHE_MS);
 
 /** Builds the screen data of the event without the event code. This is the costly part. */
 async function buildScreen(pool: Pool, event: EventRow, wanted: number | null): Promise<BigScreenData> {
-    const [matches, pools, leaderboard, tournaments, sponsors, series, training] = await Promise.all([
+    const [all, pools, leaderboard, tournaments, sponsors, series, training] = await Promise.all([
         listMatches(pool, event.id),
         listMatchPools(pool, event.id),
         getLeaderboard(pool, event.id),
@@ -33,6 +33,8 @@ async function buildScreen(pool: Pool, event: EventRow, wanted: number | null): 
         listPlayedSeries(pool, event.id),
         listLiveTraining(pool, event.id),
     ]);
+    // A paused 1v1 match is not played now, so the screen leaves it out.
+    const matches = all.filter((m) => m.paused === null);
     // Only a few matches are on the floor at once, so one read each is fine.
     const floor = matches.filter((m) => m.state === 'called' || m.state === 'started');
     const live = (await Promise.all(floor.map((m) => getLiveScore(pool, m.id)))).filter((l): l is LiveScore => l !== null);

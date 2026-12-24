@@ -134,7 +134,8 @@ async function untouched(): Promise<Record<string, unknown[]>> {
             `SELECT id, event_id, nickname_key, pin_hash, pin_salt, failed_pin_attempts, locked_until, lock_level, last_failed_pin_at, foza_balance, join_code, created_at
              FROM players ORDER BY id`,
         ),
-        matches: await read('SELECT * FROM matches ORDER BY id'),
+        // Without the paused column, which a later migration adds.
+        matches: await read(`SELECT ${(await columnsOf('matches')).filter((c) => c !== 'paused').join(', ')} FROM matches ORDER BY id`),
         match_games: await read('SELECT * FROM match_games ORDER BY match_id, number'),
         bets: await read('SELECT * FROM bets ORDER BY id'),
         foza_ledger: await read('SELECT * FROM foza_ledger ORDER BY id'),

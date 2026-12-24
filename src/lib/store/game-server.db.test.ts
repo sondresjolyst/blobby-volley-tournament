@@ -13,7 +13,7 @@ import { createTraining, reportTrainingConnected, reportTrainingGame } from './t
 import { getLiveScore, getServerSync, updateLiveScore } from './game-server';
 import { parseGameReport } from '@/lib/game-server/input';
 import type { GameStats, PlayerGameStats } from '@/lib/game-server/stats';
-import { callMatch, createChallenge, acceptChallenge, enterGameResult, getMatch, listAwaitingDecision, listMatches, reportPlayersConnected, reportServerGame, resetMatch, restartCurrentGame, setSeriesScore, type ServerGameReport } from './matches';
+import { callMatch, createChallenge, acceptChallenge, enterGameResult, getMatch, listAwaitingDecision, listMatches, reportPlayersConnected, reportServerGame, resetMatch, restartCurrentGame, resumePausedMatch, setSeriesScore, type ServerGameReport } from './matches';
 import { getJoinCode, rotateJoinCode, signUpPlayer } from './players';
 import { getTournament, saveTournament, setNextGameDelay } from './tournaments';
 import { withAccount } from './db-test-sql';
@@ -413,6 +413,22 @@ describe('getServerSync', () => {
         expect(await restartCurrentGame(pool, m1)).toMatchObject({ ok: true, nextGame: 3 });
         expect((await getServerSync(pool, NOW)).matches[0]).toMatchObject({ nextGame: 3, awaitingDecision: false });
         expect((await getMatch(pool, m1))!.nextGame).toBe(3);
+    });
+
+    it('keeps a paused 1v1 match waiting after the admin decided, until a player resumes it', async () => {
+        const s = await setup();
+        const [a, b] = [s.players[0], s.players[1]];
+        const created = await createChallenge(pool, a, b);
+        if (!created.ok) throw new Error(created.error);
+        await acceptChallenge(pool, created.matchId, b);
+        await reportPlayersConnected(pool, created.matchId);
+        await reportServerGame(pool, serverReport(created.matchId, 1, null, [a, 4, b, 6]));
+        const synced = async () => (await getServerSync(pool, NOW)).matches.find((m) => m.matchId === created.matchId);
+        expect(await synced()).toMatchObject({ state: 'started', nextGame: 2, awaitingDecision: true });
+        expect(await restartCurrentGame(pool, created.matchId)).toMatchObject({ ok: true });
+        expect(await synced()).toMatchObject({ nextGame: 2, awaitingDecision: true });
+        expect(await resumePausedMatch(pool, created.matchId, a)).toMatchObject({ ok: true, called: true });
+        expect(await synced()).toMatchObject({ nextGame: 2, awaitingDecision: false });
     });
 
     it('sends the series score of each player from the games the server reported', async () => {

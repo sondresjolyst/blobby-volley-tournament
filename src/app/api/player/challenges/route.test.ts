@@ -5,6 +5,8 @@ const createChallenge = vi.fn();
 const acceptChallenge = vi.fn();
 const declineChallenge = vi.fn();
 const withdrawChallenge = vi.fn();
+const resumePausedMatch = vi.fn();
+const cancelPausedMatch = vi.fn();
 
 vi.mock('@/lib/players/current', () => ({ getActivePlayer: () => getActivePlayer() }));
 vi.mock('@/lib/db', () => ({ getPool: () => ({}) }));
@@ -13,6 +15,8 @@ vi.mock('@/lib/store/matches', () => ({
     acceptChallenge: (...args: unknown[]) => acceptChallenge(...args),
     declineChallenge: (...args: unknown[]) => declineChallenge(...args),
     withdrawChallenge: (...args: unknown[]) => withdrawChallenge(...args),
+    resumePausedMatch: (...args: unknown[]) => resumePausedMatch(...args),
+    cancelPausedMatch: (...args: unknown[]) => cancelPausedMatch(...args),
 }));
 
 import { POST as answer } from './[id]/route';
@@ -24,7 +28,7 @@ const sameSite = { 'sec-fetch-site': 'same-origin' };
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
 beforeEach(() => {
-    for (const fn of [getActivePlayer, createChallenge, acceptChallenge, declineChallenge, withdrawChallenge]) fn.mockReset();
+    for (const fn of [getActivePlayer, createChallenge, acceptChallenge, declineChallenge, withdrawChallenge, resumePausedMatch, cancelPausedMatch]) fn.mockReset();
 });
 
 describe('POST /api/player/challenges', () => {
@@ -104,6 +108,25 @@ describe('POST /api/player/challenges/[id]', () => {
         expect(late.headers.get('location')).toBe('/me?challengeError=state#utfordringa');
         expect(acceptChallenge).not.toHaveBeenCalled();
         expect(declineChallenge).not.toHaveBeenCalled();
+    });
+
+    it('resumes or cancels a paused match as the signed in player and passes refusals on', async () => {
+        getActivePlayer.mockResolvedValue({ id: 5 });
+        resumePausedMatch
+            .mockResolvedValueOnce({ ok: true, events: [], called: true })
+            .mockResolvedValueOnce({ ok: true, events: [], called: false })
+            .mockResolvedValueOnce({ ok: false, error: 'awaiting-decision' });
+        cancelPausedMatch.mockResolvedValueOnce({ ok: true, events: [] });
+        const resumed = await answer(post('/api/player/challenges/9', sameSite, { answer: 'resume' }), params('9'));
+        expect(resumed.headers.get('location')).toBe('/me?challenge=resumed#utfordringa');
+        expect(resumePausedMatch).toHaveBeenCalledWith({}, 9, 5);
+        const waiting = await answer(post('/api/player/challenges/9', sameSite, { answer: 'resume' }), params('9'));
+        expect(waiting.headers.get('location')).toBe('/me?challenge=resume-queued#utfordringa');
+        const early = await answer(post('/api/player/challenges/9', sameSite, { answer: 'resume' }), params('9'));
+        expect(early.headers.get('location')).toBe('/me?challengeError=awaiting-decision#utfordringa');
+        const stopped = await answer(post('/api/player/challenges/9', sameSite, { answer: 'stop' }), params('9'));
+        expect(stopped.headers.get('location')).toBe('/me?challenge=stopped#utfordringa');
+        expect(cancelPausedMatch).toHaveBeenCalledWith({}, 9, 5);
     });
 
     it('refuses a bad id or answer without asking the store', async () => {

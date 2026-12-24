@@ -68,6 +68,7 @@ const CHALLENGE_MESSAGES: Record<string, string> = {
     'not-found': MATCH_NOT_FOUND,
     'not-allowed': 'Bare den som e utfordra kan svara, og bare den som utfordra kan trekka tebake.',
     state: 'Den utfordringå e allerede svart på eller trekt tebake.',
+    'awaiting-decision': 'Admin har ikkje bestemt ka som skjer med settet enno. Prøv igjen litt seinare.',
 };
 
 /** The text for a 1v1 error code in the address. Unknown codes show nothing. */
@@ -84,7 +85,22 @@ const NOTICES: Record<string, string> = {
     queued: 'Du godtok kampen. Dåkke kan spela så fort begge e klare.',
     declined: 'Du sa nei takk. Kampen e avlyst.',
     withdrawn: 'Du trakk utfordringå tebake.',
+    resumed: 'Kampen fortsette. Bli med i spelet igjen.',
+    'resume-queued': 'Kampen fortsette så fort begge e klare.',
+    stopped: 'Du avlyste kampen.',
 };
+
+/** The heading of a paused 1v1 match, with the series score so far. */
+export function pausedTitle(opponent: string, score1: number, score2: number): string {
+    return `Kampen mot ${opponent} e på pause (${score1}–${score2})`;
+}
+
+/** What a paused 1v1 match waits for. */
+export function pausedStatus(match: Pick<MatchSummary, 'paused' | 'awaitingDecision'>): string {
+    if (match.awaitingDecision) return 'Någen forlot spelet. Admin bestemme ka som skjer med settet. Dåkke kan spela andre kampa imens.';
+    if (match.paused === 'resume') return 'Kampen fortsette så fort begge e ledige.';
+    return 'Admin har bestemt. Dåkke kan spela videre når dåkke vil, eller avlysa kampen.';
+}
 
 /** The text for a success code in the address. Unknown codes show nothing. */
 export function noticeMessage(code: string | string[] | undefined): string | null {
