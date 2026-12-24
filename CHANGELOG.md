@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.0](https://github.com/sondresjolyst/blobby-volley-tournament/compare/v0.8.4...v0.9.0) (2026-12-24)
+
+
+### Features
+
+* **1v1:** pause a 1v1 match when a player leaves ([#159](https://github.com/sondresjolyst/blobby-volley-tournament/issues/159)) ([3535563](https://github.com/sondresjolyst/blobby-volley-tournament/commit/35355632cea0c8954430ef4689cac3ea8d6c264b))
+
 ## [0.8.4](https://github.com/sondresjolyst/blobby-volley-tournament/compare/v0.8.3...v0.8.4) (2026-12-20)
 
 
