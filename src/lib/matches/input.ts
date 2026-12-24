@@ -85,10 +85,13 @@ export function parseChallengeForm(form: Record<string, string>): ChallengeForm 
     return { opponentId, bestOf, ruleFile, scoreToWin, speed };
 }
 
-export const CHALLENGE_ANSWERS = ['accept', 'decline', 'withdraw'] as const;
+export const CHALLENGE_ANSWERS = ['accept', 'decline', 'withdraw', 'resume', 'stop'] as const;
 export type ChallengeAnswer = (typeof CHALLENGE_ANSWERS)[number];
 
-/** Reads an answer to a 1v1 match: accept or decline from the asked player, withdraw from the asker. Null for anything else. */
+/**
+ * Reads an answer to a 1v1 match: accept or decline from the asked player, withdraw from the asker,
+ * and resume or stop a paused match from either player. Null for anything else.
+ */
 export function parseChallengeAnswer(form: Record<string, string>): ChallengeAnswer | null {
     return (CHALLENGE_ANSWERS as readonly string[]).includes(form.answer) ? (form.answer as ChallengeAnswer) : null;
 }
@@ -114,6 +117,8 @@ const MESSAGES: Record<string, string> = {
     decided: 'The series is decided, so no more games can be added. Correct a game that was played instead.',
     'downstream-played': 'The change would move a player out of a later match that is already called, started or finished. Reset that match to upcoming first.',
     'tournament-cancel': 'A tournament match cannot be cancelled, since the bracket could not move on. Record a no-show instead.',
+    'awaiting-decision': 'The last game waits for a decision. Restart it or enter its result first.',
+    taken: 'The two players have another open 1v1 match. End that match first.',
 };
 
 /** The text for an error code in the address. Unknown codes show nothing. */

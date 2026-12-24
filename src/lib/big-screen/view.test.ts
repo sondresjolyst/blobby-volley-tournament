@@ -34,6 +34,8 @@ function match(id: number, state: MatchState, players: [number | null, number | 
         result: null,
         cancelReason: null,
         finishedAt: null,
+        paused: null,
+        awaitingDecision: false,
         ...extra,
     };
 }

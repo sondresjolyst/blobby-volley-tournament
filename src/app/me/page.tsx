@@ -10,7 +10,7 @@ import { RulesFields } from '@/components/player/RulesFields';
 import styles from '@/components/player/player.module.css';
 import { matchPlayers, matchTitle } from '@/components/matches/describe';
 import { nicknameErrorMessage } from '@/components/players/messages';
-import { BET_STATUS, challengeErrorMessage, dailyFozaLine, dailyFozaNotice, foza, matchSettings, noticeMessage } from '@/components/player/text';
+import { BET_STATUS, challengeErrorMessage, dailyFozaLine, dailyFozaNotice, foza, matchSettings, noticeMessage, pausedStatus, pausedTitle } from '@/components/player/text';
 import { BEST_OF } from '@/lib/bracket';
 import { betErrorMessage } from '@/lib/betting/input';
 import { getPool } from '@/lib/db';
@@ -65,8 +65,8 @@ export default async function Me({ searchParams }: { searchParams: Promise<Searc
     ]);
     const ownTraining = training.find((t) => t.playerId === player.id);
     const plays = (m: MatchSummary) => m.players.some((p) => p?.id === player.id);
-    // A player is in at most one called or started match, since calling refuses a busy player.
-    const current = matches.find((m) => (m.state === 'called' || m.state === 'started') && plays(m));
+    // A player is in at most one called or started match that is not paused, since calling refuses a busy player.
+    const current = matches.find((m) => (m.state === 'called' || m.state === 'started') && m.paused === null && plays(m));
     // The join code is secret, so it is read only when the player has a match to join.
     const code = current && event?.serverHost && event.serverPort ? await getJoinCode(pool, player.id) : null;
     const join = code && event?.serverHost && event.serverPort ? joinLink(event.serverHost, event.serverPort, code) : null;
@@ -75,7 +75,7 @@ export default async function Me({ searchParams }: { searchParams: Promise<Searc
     const liveBet = new Map(bets.filter((b) => b.status !== 'refunded').map((b) => [b.matchId, b]));
     const matchOf = new Map(matches.map((m) => [m.id, m]));
     // A match with no player known yet is only shown on the bracket page.
-    const ahead = matches.filter((m) => STATE_ORDER[m.state] < 3 && !isPending(m) && m.players.some((p) => p !== null)).sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || a.id - b.id);
+    const ahead = matches.filter((m) => STATE_ORDER[m.state] < 3 && !isPending(m) && m.paused === null && m.players.some((p) => p !== null)).sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state] || a.id - b.id);
     // Started matches and trainings are in the ring now, the rest is coming up.
     const inRing = ahead.filter((m) => m.state === 'started');
     const soon = ahead.filter((m) => m.state !== 'started');
@@ -83,6 +83,7 @@ export default async function Me({ searchParams }: { searchParams: Promise<Searc
     const trainingSoon = training.filter((t) => t.state !== 'started');
     const incoming = matches.filter((m) => isPending(m) && m.players[1]?.id === player.id);
     const outgoing = matches.filter((m) => isPending(m) && m.players[0]?.id === player.id);
+    const paused = matches.filter((m) => m.paused !== null && plays(m));
     const opponents = players.filter((p) => p.id !== player.id);
 
     const search = await searchParams;
@@ -296,7 +297,45 @@ export default async function Me({ searchParams }: { searchParams: Promise<Searc
                             {challengeNotice}
                         </p>
                     )}
-                    {incoming.length === 0 && outgoing.length === 0 && <p className={styles.muted}>Ingen utfordringa akkurat nå.</p>}
+                    {incoming.length === 0 && outgoing.length === 0 && paused.length === 0 && <p className={styles.muted}>Ingen utfordringa akkurat nå.</p>}
+                    {paused.length > 0 && (
+                        <ul className={styles.list} aria-label="Kampa på pause">
+                            {paused.map((m) => {
+                                const opponent = m.players.find((p) => p?.id !== player.id)?.nickname;
+                                return (
+                                    <li key={m.id} className={styles.challenge}>
+                                        <strong>{pausedTitle(opponent ?? '', m.score1, m.score2)}</strong>
+                                        <span className={styles.meta}>{matchSettings(m)}</span>
+                                        <span className={styles.meta}>{pausedStatus(m)}</span>
+                                        {!m.awaitingDecision && m.paused === 'held' && (
+                                            <div className={styles.challengeButtons}>
+                                                <form method="post" action={`/api/player/challenges/${m.id}`}>
+                                                    <input type="hidden" name="answer" value="resume" />
+                                                    <button type="submit" className={styles.button} data-busy-label="Sender…">
+                                                        Spel videre
+                                                    </button>
+                                                </form>
+                                                <form method="post" action={`/api/player/challenges/${m.id}`}>
+                                                    <input type="hidden" name="answer" value="stop" />
+                                                    <button type="submit" className={styles.buttonQuiet} data-busy-label="Sender…">
+                                                        Avlys kampen
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        )}
+                                        {!m.awaitingDecision && m.paused === 'resume' && (
+                                            <form method="post" action={`/api/player/challenges/${m.id}`}>
+                                                <input type="hidden" name="answer" value="stop" />
+                                                <button type="submit" className={styles.buttonQuiet} data-busy-label="Sender…">
+                                                    Avlys kampen
+                                                </button>
+                                            </form>
+                                        )}
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    )}
                     {incoming.length > 0 && (
                         <ul className={styles.list} aria-label="Utfordringa te deg">
                             {incoming.map((m) => (

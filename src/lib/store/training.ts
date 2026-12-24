@@ -73,7 +73,7 @@ export type TrainingError =
     | 'settings'
     /** The player is not in the active event. */
     | 'no-event'
-    /** The player is in a called or started match. */
+    /** The player is in a called or started match that is not paused. */
     | 'player-busy'
     /** The player already has an open training match. */
     | 'taken'
@@ -99,7 +99,7 @@ export async function createTraining(pool: Pool, playerId: number, options: Trai
         await client.query('SELECT 1 FROM players WHERE id = $1 FOR NO KEY UPDATE', [playerId]);
         const active = await client.query('SELECT 1 FROM events WHERE id = $1 AND is_active', [eventId]);
         if (active.rowCount !== 1) return { ok: false as const, error: 'no-event' as const };
-        const busy = await client.query(`SELECT 1 FROM matches WHERE state IN ('called', 'started') AND (player1_id = $1 OR player2_id = $1) LIMIT 1`, [playerId]);
+        const busy = await client.query(`SELECT 1 FROM matches WHERE state IN ('called', 'started') AND paused IS NULL AND (player1_id = $1 OR player2_id = $1) LIMIT 1`, [playerId]);
         if ((busy.rowCount ?? 0) > 0) return { ok: false as const, error: 'player-busy' as const };
         const inserted = await client.query<{ id: number }>(
             `INSERT INTO training_matches (event_id, player_id, bot, difficulty, rule_file, score_to_win, game_speed) VALUES ($1, $2, $3, $4, $5, $6, $7)

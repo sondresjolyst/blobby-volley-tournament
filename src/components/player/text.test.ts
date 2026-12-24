@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MatchSummary } from '@/lib/store/matches';
 import { matchPlayers, matchTitle } from '../matches/describe';
-import { challengeErrorMessage, dailyFozaLine, dailyFozaNotice, foza, matchSettings, noticeMessage, payout, pointsHint, roundSettings } from './text';
+import { challengeErrorMessage, dailyFozaLine, dailyFozaNotice, foza, matchSettings, noticeMessage, pausedStatus, pausedTitle, payout, pointsHint, roundSettings } from './text';
 
 const oneVsOne: MatchSummary = {
     id: 9,
@@ -24,6 +24,8 @@ const oneVsOne: MatchSummary = {
     result: null,
     cancelReason: null,
     finishedAt: null,
+    paused: null,
+    awaitingDecision: false,
 };
 
 describe('player texts', () => {
@@ -90,5 +92,19 @@ describe('player texts', () => {
         expect(noticeMessage('accepted')).toBe('Du godtok kampen. Dåkke kan spela med ein gang.');
         expect(noticeMessage('queued')).toBe('Du godtok kampen. Dåkke kan spela så fort begge e klare.');
         expect(noticeMessage('toString')).toBeNull();
+    });
+});
+
+describe('paused 1v1 texts', () => {
+    it('names the opponent and the score, and says what the match waits for', () => {
+        expect(pausedTitle('Kari', 1, 0)).toBe('Kampen mot Kari e på pause (1–0)');
+        expect(pausedStatus({ paused: 'held', awaitingDecision: true })).toContain('Admin bestemme');
+        expect(pausedStatus({ paused: 'held', awaitingDecision: false })).toContain('spela videre');
+        expect(pausedStatus({ paused: 'resume', awaitingDecision: false })).toContain('begge e ledige');
+    });
+
+    it('has a text for every new answer and refusal', () => {
+        for (const code of ['resumed', 'resume-queued', 'stopped']) expect(noticeMessage(code)).not.toBeNull();
+        expect(challengeErrorMessage('awaiting-decision')).not.toBeNull();
     });
 });

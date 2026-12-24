@@ -42,6 +42,8 @@ export type MatchError =
     | 'taken'
     /** The best-of, the rule file, the points to win or the game speed is not valid. */
     | 'settings'
+    /** The last game of a paused 1v1 match waits for the admin to restart or award it. */
+    | 'awaiting-decision'
     /** A tournament match cannot be cancelled, since the bracket could not move on. Record a no-show instead. */
     | 'tournament-cancel';
 
@@ -92,9 +94,19 @@ export interface MatchSummary {
     score2: number;
     winnerId: number | null;
     result: 'played' | 'forfeit' | null;
-    cancelReason: 'admin' | 'declined' | 'withdrawn' | null;
+    cancelReason: CancelReason | null;
     finishedAt: Date | null;
+    /**
+     * 1v1 only. A started match whose game the game server abandoned. Its players are free.
+     * held: it waits. resume: a player asked to go on, and it goes on when both players are free.
+     */
+    paused: Paused | null;
+    /** The last game was abandoned by the game server and waits for the admin to restart or award it. */
+    awaitingDecision: boolean;
 }
+
+export type CancelReason = 'admin' | 'declined' | 'withdrawn' | 'player';
+export type Paused = 'held' | 'resume';
 
 export interface BracketRound {
     format: FormatId;
@@ -111,8 +123,6 @@ export interface MatchDetails extends MatchSummary {
     games: MatchGame[];
     /** The number the next game gets. The game server reports results with it. */
     nextGame: number;
-    /** The last game was abandoned by the game server and waits for the admin to restart or award it. */
-    awaitingDecision: boolean;
     calledAt: Date | null;
     startedAt: Date | null;
     cancelledAt: Date | null;
@@ -139,7 +149,8 @@ interface MatchRow {
     game_base: number;
     winner_id: number | null;
     result: 'played' | 'forfeit' | null;
-    cancel_reason: 'admin' | 'declined' | 'withdrawn' | null;
+    cancel_reason: CancelReason | null;
+    paused: Paused | null;
     called_at: Date | null;
     started_at: Date | null;
     finished_at: Date | null;
@@ -157,7 +168,7 @@ interface GameRow {
 }
 
 const MATCH_COLUMNS = `id, event_id, tournament_id, bracket_match_id, state, best_of, rule_file, score_to_win, game_speed, player1_id, player2_id, accepted_at,
-    score1, score2, manual_score1, manual_score2, manual_after_game, game_base, winner_id, result, cancel_reason,
+    score1, score2, manual_score1, manual_score2, manual_after_game, game_base, winner_id, result, cancel_reason, paused,
     called_at, started_at, finished_at, cancelled_at`;
 
 /** The columns a state change may set besides the state. */
@@ -186,6 +197,12 @@ class MatchTx {
         this.events.push(event);
     }
 
+    /** Pauses the started 1v1 match, asks to resume it, or ends the pause. */
+    async setPaused(paused: Paused | null) {
+        const { rows } = await this.client.query<MatchRow>(`UPDATE matches SET paused = $2 WHERE id = $1 RETURNING ${MATCH_COLUMNS}`, [this.match.id, paused]);
+        this.match = rows[0];
+    }
+
     /** Moves the match to the next state for the action, or refuses. */
     async transition(action: MatchAction, set: Record<string, unknown> = {}) {
         const to = nextState(this.match.state, action);
@@ -198,6 +215,8 @@ class MatchTx {
         const columns = Object.keys(values);
         const assignments = columns.map((column, i) => `${column} = $${i + 2}`);
         if (stamp) assignments.push(`${stamp} = now()`);
+        // A paused match is only ever started, so any state change ends the pause.
+        assignments.push('paused = NULL');
         if (action === 'reopen') assignments.push('finished_at = NULL');
         if (action === 'reset') assignments.push('called_at = NULL', 'started_at = NULL', 'finished_at = NULL');
         const { rows } = await this.client.query<MatchRow>(`UPDATE matches SET ${assignments.join(', ')} WHERE id = $1 RETURNING ${MATCH_COLUMNS}`, [
@@ -241,7 +260,7 @@ async function withMatch<T extends object>(pool: Pool, matchId: number, work: (t
             const value = await work(tx);
             // A change that frees the players, or a reset, may let a waiting 1v1 match be called. It runs
             // before the bettors are locked, so the waiting matches are locked before any player.
-            if (freesPlayers(match.state, tx.match.state)) await callWaitingChallenges(client, [match.player1_id, match.player2_id]);
+            if (freesPlayers(match, tx.match)) await callWaitingChallenges(client, [match.player1_id, match.player2_id]);
             if (tx.events.length > 0) await handleMatchEvents(client, tx.events);
             return { ok: true as const, events: tx.events, ...value };
         });
@@ -273,6 +292,16 @@ export async function withMatchForBet(client: PoolClient, matchId: number): Prom
     if (!isOpenForBets({ state: row.state, tournamentId: row.tournament_id, acceptedAt: row.accepted_at, players })) return { ok: false, error: 'closed' };
     return { ok: true, match: { id: row.id, eventId: row.event_id, tournamentId: row.tournament_id, state: row.state, players: [row.player1_id!, row.player2_id!] } };
 }
+
+/** True when the last game was abandoned by the game server and waits for the admin to restart or award it. */
+const waitsForAdmin = (match: MatchRow, games: readonly GameRow[]) => {
+    const last = games.at(-1);
+    return match.state === 'started' && last !== undefined && last.number > match.game_base && last.status === 'abandoned' && last.source === 'server';
+};
+
+/** The same rule as waitsForAdmin, in SQL on the match m. */
+const WAITS_FOR_ADMIN = `(m.state = 'started' AND EXISTS (SELECT 1 FROM (SELECT g.number, g.status, g.source FROM match_games g WHERE g.match_id = m.id ORDER BY g.number DESC LIMIT 1) lg
+    WHERE lg.number > m.game_base AND lg.status = 'abandoned' AND lg.source = 'server'))`;
 
 /** The highest game number used so far, counting games a reset cleared. */
 const lastGame = (match: MatchRow, games: readonly GameRow[]) => Math.max(games.at(-1)?.number ?? 0, match.game_base);
@@ -425,11 +454,11 @@ export async function createBracketMatches(client: PoolClient, tournamentId: num
 
 // Admin tools
 
-/** A player of a called or started match is busy. */
-const isPlaying = (state: MatchState) => state === 'called' || state === 'started';
+/** A player of a called or started match is busy, unless the match is paused. */
+const isPlaying = (match: MatchRow) => (match.state === 'called' || match.state === 'started') && match.paused === null;
 
 /** True when a change leaves the players of the match free, or sends it back to upcoming. */
-const freesPlayers = (from: MatchState, to: MatchState) => !isPlaying(to) && (isPlaying(from) || (to === 'upcoming' && from !== 'upcoming'));
+const freesPlayers = (from: MatchRow, to: MatchRow) => !isPlaying(to) && (isPlaying(from) || (to.state === 'upcoming' && from.state !== 'upcoming'));
 
 /** True when a player of the locked match is in another called or started match. Locks both players. */
 async function playersBusy(tx: MatchTx): Promise<boolean> {
@@ -437,7 +466,7 @@ async function playersBusy(tx: MatchTx): Promise<boolean> {
     // Two changes of different matches with a shared player wait here, so only one sees the player free.
     await tx.client.query('SELECT 1 FROM players WHERE id = ANY($1::int[]) ORDER BY id FOR NO KEY UPDATE', [players]);
     const busy = await tx.client.query(
-        `SELECT 1 FROM matches WHERE id <> $1 AND state IN ('called', 'started')
+        `SELECT 1 FROM matches WHERE id <> $1 AND state IN ('called', 'started') AND paused IS NULL
          AND (player1_id = ANY($2::int[]) OR player2_id = ANY($2::int[])) LIMIT 1`,
         [tx.match.id, players],
     );
@@ -445,21 +474,26 @@ async function playersBusy(tx: MatchTx): Promise<boolean> {
 }
 
 /**
- * Calls the locked upcoming match when both players are free. Returns false and changes nothing when one is busy.
+ * Calls the locked upcoming match when both players are free, or sends a paused match that a player
+ * asked to resume back to the game server. Returns false and changes nothing when one is busy.
  * A player has one live match at a time, so an open training match of a called player ends.
  */
 async function callIfFree(tx: MatchTx): Promise<boolean> {
     if (await playersBusy(tx)) return false;
-    await tx.transition('call');
+    if (tx.match.paused === 'resume') await tx.setPaused(null);
+    else await tx.transition('call');
     await replaceTraining(tx.client, bothPlayers(tx.match));
     return true;
 }
 
-/** Calls the locked waiting 1v1 matches whose players are free, the earliest accepted first. */
+/** Calls the locked waiting 1v1 matches whose players are free, the earliest accepted first. A paused match was accepted before, so it goes first. */
 async function callAccepted(client: PoolClient, rows: MatchRow[]) {
     rows.sort((a, b) => a.accepted_at!.getTime() - b.accepted_at!.getTime() || a.id - b.id);
     for (const row of rows) await callIfFree(new MatchTx(client, row));
 }
+
+/** An accepted 1v1 match that waits for a busy player, or a paused one a player asked to resume. */
+const WAITING_1V1 = `tournament_id IS NULL AND ((state = 'upcoming' AND accepted_at IS NOT NULL) OR paused = 'resume')`;
 
 /**
  * Calls the accepted 1v1 matches of the players that wait for a busy player. Runs in the change
@@ -471,7 +505,7 @@ async function callWaitingChallenges(client: PoolClient, playerIds: readonly (nu
     // Locked in id order, so two changes cannot wait on each other.
     const { rows } = await client.query<MatchRow>(
         `SELECT ${MATCH_COLUMNS} FROM matches m
-         WHERE tournament_id IS NULL AND state = 'upcoming' AND accepted_at IS NOT NULL
+         WHERE ${WAITING_1V1}
          AND (player1_id = ANY($1::int[]) OR player2_id = ANY($1::int[]))
          AND EXISTS (SELECT 1 FROM events e WHERE e.id = m.event_id AND e.is_active)
          ORDER BY id FOR UPDATE OF m`,
@@ -496,7 +530,7 @@ export async function callWaitingInEvent(client: PoolClient, eventId: number) {
     await lockEventMatches(client, eventId);
     const { rows } = await client.query<MatchRow>(
         `SELECT ${MATCH_COLUMNS} FROM matches m
-         WHERE event_id = $1 AND tournament_id IS NULL AND state = 'upcoming' AND accepted_at IS NOT NULL
+         WHERE event_id = $1 AND ${WAITING_1V1}
          ORDER BY id FOR UPDATE OF m`,
         [eventId],
     );
@@ -533,7 +567,7 @@ export async function restartCurrentGame(pool: Pool, matchId: number): Promise<M
         if (tx.match.state !== 'started') throw new Refused('state');
         const games = await readGames(tx.client, tx.match.id);
         const last = games.at(-1);
-        if (last && last.number > tx.match.game_base && last.status === 'abandoned' && last.source === 'server') {
+        if (last && waitsForAdmin(tx.match, games)) {
             await tx.client.query(`UPDATE match_games SET source = 'admin', updated_at = now() WHERE match_id = $1 AND number = $2`, [tx.match.id, last.number]);
             return { nextGame: last.number + 1 };
         }
@@ -634,6 +668,16 @@ export async function cancelMatch(pool: Pool, matchId: number): Promise<MatchRes
  */
 export async function resetMatch(pool: Pool, matchId: number): Promise<MatchResult> {
     return withMatch(pool, matchId, async (tx) => {
+        // A held 1v1 match does not count as open for its pair, but an upcoming one does.
+        if (tx.match.paused === 'held') {
+            const [a, b] = bothPlayers(tx.match);
+            const other = await tx.client.query(
+                `SELECT 1 FROM matches WHERE id <> $1 AND tournament_id IS NULL AND state IN ('upcoming', 'called', 'started') AND paused IS DISTINCT FROM 'held'
+                 AND least(player1_id, player2_id) = least($2::int, $3::int) AND greatest(player1_id, player2_id) = greatest($2::int, $3::int)`,
+                [tx.match.id, a, b],
+            );
+            if ((other.rowCount ?? 0) > 0) throw new Refused('taken');
+        }
         const previousWinnerId = tx.match.winner_id;
         const previousResult = tx.match.result;
         const games = await readGames(tx.client, tx.match.id);
@@ -771,6 +815,8 @@ async function storeReport(tx: MatchTx, report: GameReport, times: { startedAt: 
         }
     }
     await settleSeries(tx);
+    // A player left a 1v1 match. It is paused, so both players are free while the admin decides.
+    if (report.winnerSlot === null && tx.match.tournament_id === null && tx.match.state === 'started') await tx.setPaused('held');
     return decision;
 }
 
@@ -925,6 +971,51 @@ export async function withdrawChallenge(pool: Pool, matchId: number, playerId: n
     });
 }
 
+// Paused 1v1 matches
+
+/** Checks that the player plays the locked paused 1v1 match and that the admin has decided about its last game. */
+async function requireDecidedPause(tx: MatchTx, playerId: number) {
+    if (tx.match.tournament_id !== null || (tx.match.player1_id !== playerId && tx.match.player2_id !== playerId)) throw new Refused('not-allowed');
+    if (tx.match.paused === null) throw new Refused('state');
+    if (waitsForAdmin(tx.match, await readGames(tx.client, tx.match.id))) throw new Refused('awaiting-decision');
+}
+
+/**
+ * A player of a paused 1v1 match asks to go on with it, after the admin restarted or awarded the
+ * last game. It goes back to the game server at once when both players are free. Otherwise it waits,
+ * and the change that frees the busy player sends it. called says which. The two players can have
+ * one open 1v1 match, and a match to resume counts, so it is refused while they have another one.
+ */
+export async function resumePausedMatch(pool: Pool, matchId: number, playerId: number): Promise<MatchResult<{ called: boolean }>> {
+    return withMatch(pool, matchId, async (tx) => {
+        await requireDecidedPause(tx, playerId);
+        const active = await tx.client.query('SELECT 1 FROM events WHERE id = $1 AND is_active', [tx.match.event_id]);
+        if (active.rowCount !== 1) throw new Refused('no-event');
+        if (tx.match.paused === 'resume') return { called: false };
+        // The index of open 1v1 matches refuses a second one. The savepoint keeps the transaction usable then.
+        await tx.client.query('SAVEPOINT resume');
+        try {
+            await tx.setPaused('resume');
+        } catch (error) {
+            if ((error as { code?: string }).code !== '23505') throw error;
+            await tx.client.query('ROLLBACK TO SAVEPOINT resume');
+            throw new Refused('taken');
+        }
+        await tx.client.query('RELEASE SAVEPOINT resume');
+        return { called: await callIfFree(tx) };
+    });
+}
+
+/** A player of a paused 1v1 match cancels it, after the admin restarted or awarded the last game. Bets on it are refunded. */
+export async function cancelPausedMatch(pool: Pool, matchId: number, playerId: number): Promise<MatchResult> {
+    return withMatch(pool, matchId, async (tx) => {
+        await requireDecidedPause(tx, playerId);
+        await tx.transition('cancel', { cancel_reason: 'player' });
+        tx.emit({ type: 'cancelled', matchId: tx.match.id, reason: 'player' });
+        return {};
+    });
+}
+
 // Reading
 
 interface SummaryRecord extends MatchRow {
@@ -936,6 +1027,7 @@ interface SummaryRecord extends MatchRow {
     last_round: number | null;
     nickname1: string | null;
     nickname2: string | null;
+    awaiting_decision: boolean;
 }
 
 const SUMMARY_SELECT = `SELECT ${MATCH_COLUMNS
@@ -944,7 +1036,7 @@ const SUMMARY_SELECT = `SELECT ${MATCH_COLUMNS
     .join(', ')},
     t.name AS tournament_name, t.format, bm.section, bm.round, bm.position,
     (SELECT max(o.round) FROM bracket_matches o WHERE o.tournament_id = bm.tournament_id AND o.section = bm.section) AS last_round,
-    p1.nickname AS nickname1, p2.nickname AS nickname2
+    p1.nickname AS nickname1, p2.nickname AS nickname2, ${WAITS_FOR_ADMIN} AS awaiting_decision
     FROM matches m
     LEFT JOIN tournaments t ON t.id = m.tournament_id
     LEFT JOIN bracket_matches bm ON bm.id = m.bracket_match_id
@@ -974,6 +1066,8 @@ function toSummary(row: SummaryRecord): MatchSummary {
         result: row.result,
         cancelReason: row.cancel_reason,
         finishedAt: row.finished_at,
+        paused: row.paused,
+        awaitingDecision: row.awaiting_decision,
     };
 }
 
@@ -989,13 +1083,11 @@ export async function getMatch(pool: Pool, matchId: number): Promise<MatchDetail
     const row = rows[0];
     if (!row) return null;
     const games = await readGames(pool, matchId);
-    const last = games.at(-1);
     return {
         ...toSummary(row),
         manualScore: row.manual_after_game === null ? null : { score1: row.manual_score1!, score2: row.manual_score2!, afterGame: row.manual_after_game },
         games: games.map((g) => ({ number: g.number, status: g.status, winnerSlot: g.winner_slot, points1: g.points1, points2: g.points2, source: g.source, leftSlot: g.left_slot })),
         nextGame: lastGame(row, games) + 1,
-        awaitingDecision: row.state === 'started' && last !== undefined && last.number > row.game_base && last.status === 'abandoned' && last.source === 'server',
         calledAt: row.called_at,
         startedAt: row.started_at,
         finishedAt: row.finished_at,

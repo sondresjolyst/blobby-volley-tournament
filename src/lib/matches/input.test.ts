@@ -67,10 +67,12 @@ describe('parseChallengeForm', () => {
 });
 
 describe('parseChallengeAnswer', () => {
-    it('reads accept, decline and withdraw only', () => {
+    it('reads accept, decline, withdraw, resume and stop only', () => {
         expect(parseChallengeAnswer({ answer: 'accept' })).toBe('accept');
         expect(parseChallengeAnswer({ answer: 'decline' })).toBe('decline');
         expect(parseChallengeAnswer({ answer: 'withdraw' })).toBe('withdraw');
+        expect(parseChallengeAnswer({ answer: 'resume' })).toBe('resume');
+        expect(parseChallengeAnswer({ answer: 'stop' })).toBe('stop');
         expect(parseChallengeAnswer({ answer: 'cancel' })).toBeNull();
         expect(parseChallengeAnswer({})).toBeNull();
     });

@@ -24,7 +24,7 @@ export type MatchEvent =
     | { type: 'started'; matchId: number }
     | { type: 'finished'; matchId: number; winnerId: number; loserId: number; result: 'played' | 'forfeit' }
     | { type: 'reopened'; matchId: number; previousWinnerId: number }
-    | { type: 'cancelled'; matchId: number; reason: 'admin' | 'declined' | 'withdrawn' }
+    | { type: 'cancelled'; matchId: number; reason: 'admin' | 'declined' | 'withdrawn' | 'player' }
     | { type: 'players-changed'; matchId: number; before: [number | null, number | null]; after: [number | null, number | null] }
     | { type: 'reset'; matchId: number; previousWinnerId: number | null; previousResult: 'played' | 'forfeit' | null };
 

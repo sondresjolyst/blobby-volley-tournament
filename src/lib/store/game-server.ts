@@ -24,7 +24,7 @@ export interface SyncMatch {
     speed: number;
     /** The pause in seconds before the next game of the series. From the tournament, or the default for a 1v1 match. */
     nextGameDelay: number;
-    /** The last game was abandoned and waits for the admin to restart or award it. */
+    /** The last game was abandoned and waits for the admin to restart or award it, or the 1v1 match is paused. */
     awaitingDecision: boolean;
     /** The games player 1 and player 2 have won in the series, with the results an admin entered, corrected or set by hand. */
     wins1: number;
@@ -45,10 +45,13 @@ export interface ServerSync {
     matches: SyncMatch[];
 }
 
-/** The number the next game gets and whether the last game waits for the admin, worked out like getMatch does. */
+/**
+ * The number the next game gets and whether the server must wait, worked out like getMatch does. A
+ * paused 1v1 match always waits, even after the admin decided, until a player resumes it and both are free.
+ */
 const GAME_STATE = `
     greatest(m.game_base, coalesce(lg.number, 0)) + 1 AS next_game,
-    (m.state = 'started' AND lg.number IS NOT NULL AND lg.number > m.game_base AND lg.status = 'abandoned' AND lg.source = 'server') AS awaiting_decision`;
+    (m.paused IS NOT NULL OR (m.state = 'started' AND lg.number IS NOT NULL AND lg.number > m.game_base AND lg.status = 'abandoned' AND lg.source = 'server')) AS awaiting_decision`;
 
 /** A called or started match as the sync query reads it. */
 export interface SyncMatchRow {
