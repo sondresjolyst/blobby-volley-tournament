@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.9.1](https://github.com/sondresjolyst/blobby-volley-tournament/compare/v0.9.0...v0.9.1) (2026-12-27)
+
+
+### Dependencies
+
+* **docker:** update node from 26.15.0-slim to 26.15.1-slim ([6870a99](https://github.com/sondresjolyst/blobby-volley-tournament/commit/6870a9937ef0ec792352e0c068304decf3d26b93))
+* **npm:** update next from 16.5.1 to 16.5.3 ([363b84f](https://github.com/sondresjolyst/blobby-volley-tournament/commit/363b84fd605b6f29c0f39f8f3519e9407b7bfe39))
+
 ## [0.9.0](https://github.com/sondresjolyst/blobby-volley-tournament/compare/v0.8.4...v0.9.0) (2026-12-24)
 
 
