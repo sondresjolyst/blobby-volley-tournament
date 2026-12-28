@@ -88,7 +88,7 @@ jobs:
     if: ${{ always() && needs.get-tag.result == 'success' && needs.deploy-prod.result == 'success' }}
     permissions:
       contents: read
-    uses: sondresjolyst/tumogroup-charts/.github/workflows/update-chart.yml@e96af8bd95ed381f66a3fd0732c558424337a865 # main
+    uses: sondresjolyst/tumogroup-charts/.github/workflows/update-chart.yml@0d0ba14a7253f87d7295c782c66b9dfead0590a3 # main
     secrets:
       CHARTS_PAT: ${{ secrets.CHARTS_PAT }}
     with:
